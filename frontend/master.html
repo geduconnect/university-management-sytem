@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Master Summary - University Panel</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        padding-top: 70px;
+        background-color: #f8f9fa;
+      }
+      nav {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        z-index: 999;
+      }
+      .card-summary {
+        border-left: 5px solid #198754;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+      }
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin-bottom: 1rem;
+      }
+      th, td {
+        vertical-align: middle !important;
+      }
+    </style>
+  </head>
+
+  <body>
+    <!-- ✅ Navbar -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark px-3">
+      <a class="navbar-brand text-white fw-bold" href="#">🎓 University Panel</a>
+      <div class="ms-auto">
+        <a href="master.html" class="btn btn-success btn-sm me-2">Master</a>
+        <a href="students.html" class="btn btn-outline-light btn-sm me-2">Students</a>
+        <a href="payments.html" class="btn btn-warning btn-sm">Payments</a>
+      </div>
+    </nav>
+
+    <!-- ✅ Main Container -->
+    <div class="container mt-4">
+      <h3 class="text-success mb-3">📊 Master Summary Dashboard</h3>
+
+      <!-- ✅ Summary Cards -->
+      <div class="row g-3 mb-4">
+        <div class="col-md-3">
+          <div class="card card-summary p-3">
+            <h6>Total Students</h6>
+            <h3 id="totalStudents" class="fw-bold text-primary">0</h3>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card card-summary p-3">
+            <h6>Total Payments</h6>
+            <h3 id="totalPayments" class="fw-bold text-info">0</h3>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card card-summary p-3">
+            <h6>Company Sharing</h6>
+            <h3 id="totalCompany" class="fw-bold text-warning">₹0</h3>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card card-summary p-3">
+            <h6>University Sharing</h6>
+            <h3 id="totalUniversity" class="fw-bold text-success">₹0</h3>
+          </div>
+        </div>
+        <div class="col-md-3">
+  <div class="card card-summary p-3">
+    <h6>Total Difference</h6>
+    <h3 id="totalDifference" class="fw-bold text-info">₹0</h3>
+  </div>
+</div>
+      </div>
+
+      
+      <!-- ✅ Summary Tables -->
+      <div id="summaryContainer" class="mt-4">
+        <h5 class="text-success">🏫 University-wise Summary</h5>
+        <div class="table-responsive mb-4" id="tableUniversity"></div>
+<!-- ✅ Filters -->
+      <div class="filters bg-light p-3 rounded shadow-sm">
+        <label>
+          University:
+          <select id="filterUniversity" class="form-select">
+            <option value="">All</option>
+          </select>
+        </label>
+        <label>
+          Session:
+          <select id="filterSession" class="form-select">
+            <option value="">All</option>
+          </select>
+        </label>
+        <label>
+          Center Code:
+          <select id="filterCenter" class="form-select">
+            <option value="">All</option>
+          </select>
+        </label>
+        <input id="searchInput" class="form-control w-auto mt-2" placeholder="🔍 Search..." />
+        <button id="resetFilters" class="btn btn-danger btn-sm mt-2">Reset</button>
+      </div>
+
+        <h5 class="text-success">🏢 Center (IGC)-wise Summary</h5>
+        <div class="table-responsive mb-4" id="tableCenter"></div>
+
+        <h5 class="text-success">📅 Session-wise Summary</h5>
+        <div class="table-responsive" id="tableSession"></div>
+      </div>
+    </div>
+
+    <!-- ✅ JS Logic -->
+    <script>
+  const API_URL = "http://localhost:5000/api/master/summary";
+  let allSummary = null;
+  let currentPage = { university: 1, center: 1, session: 1 };
+  const rowsPerPage = 100;
+
+  async function loadSummary() {
+    try {
+      const res = await fetch(API_URL);
+      const data = await res.json();
+      if (!data.success) throw new Error("Failed to fetch summary");
+
+      allSummary = data.summary;
+      populateFilters(allSummary.centerWise); // ✅ filters only from IGC data
+      renderAllTables();
+    } catch (err) {
+      console.error("Error loading summary:", err);
+    }
+  }
+
+  function renderAllTables() {
+    const filters = getFilters();
+    const search = document.getElementById("searchInput").value.toLowerCase();
+
+    // ✅ Filters apply only to IGC (Center-wise)
+    const filteredCenterWise = allSummary.centerWise.filter((row) => {
+      return (
+        (!filters.university || row.university === filters.university) &&
+        (!filters.session || row.session === filters.session) &&
+        (!filters.center_code || row.center_code === filters.center_code) &&
+        Object.values(row).some((v) => String(v).toLowerCase().includes(search))
+      );
+    });
+
+    // ✅ No filters for University-wise or Session-wise
+    const filteredUniversityWise = allSummary.universityWise.filter((row) =>
+      Object.values(row).some((v) => String(v).toLowerCase().includes(search))
+    );
+
+    const filteredSessionWise = allSummary.sessionWise.filter((row) =>
+      Object.values(row).some((v) => String(v).toLowerCase().includes(search))
+    );
+
+    // 🧮 Render all tables
+    renderTable("tableUniversity", filteredUniversityWise, [
+      "University",
+      "Total Students",
+      "Total Payments",
+      "Total Amount",
+      "Company Sharing",
+      "University Sharing",
+      "Difference"
+    ], "university");
+
+    renderTable("tableCenter", filteredCenterWise, [
+      "University",
+      "Session",
+      "Center Code",
+      "Total Students",
+      "Total Payments",
+      "Total Amount",
+      "Company Sharing",
+      "University Sharing",
+      "Difference"
+    ], "center");
+
+    renderTable("tableSession", filteredSessionWise, [
+      "Session",
+      "Total Students",
+      "Total Payments",
+      "Total Amount",
+      "Company Sharing",
+      "University Sharing",
+      "Difference"
+    ], "session");
+
+    updateCards(filteredUniversityWise);
+  }
+
+  function renderTable(containerId, data, headers, key) {
+    const container = document.getElementById(containerId);
+    if (!data || !data.length) {
+      container.innerHTML = "<p>No records found</p>";
+      return;
+    }
+
+    const start = (currentPage[key] - 1) * rowsPerPage;
+    const end = start + rowsPerPage;
+    const paginatedData = data.slice(start, end);
+    const totalPages = Math.ceil(data.length / rowsPerPage);
+
+    let totalStudents = 0, totalPayments = 0, totalAmount = 0, totalCompany = 0, totalUniversity = 0, totalDiff = 0;
+
+    let table = `
+      <div class="table-controls mb-2 d-flex justify-content-between">
+        <span class="text-muted">Showing ${start + 1}-${Math.min(end, data.length)} of ${data.length}</span>
+      </div>
+      <table class="table table-bordered table-striped table-hover">
+      <thead class="table-success"><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+      <tbody>`;
+
+    paginatedData.forEach((r) => {
+      const diff = (Number(r.company_sharing) || 0) - (Number(r.university_sharing) || 0);
+      totalStudents += Number(r.total_students || 0);
+      totalPayments += Number(r.total_payments || 0);
+      totalAmount += Number(r.total_amount || 0);
+      totalCompany += Number(r.company_sharing || 0);
+      totalUniversity += Number(r.university_sharing || 0);
+      totalDiff += diff;
+
+      table += `<tr>${Object.values(r).map((v) => `<td>${v ?? ""}</td>`).join("")}<td>${diff}</td></tr>`;
+    });
+
+    table += `</tbody>
+      <tfoot class="fw-bold table-light">
+        <tr>
+          <td colspan="${headers.length - 6}" class="text-end">Total:</td>
+          <td>${totalStudents}</td>
+          <td>${totalPayments}</td>
+          <td>${totalAmount}</td>
+          <td>₹${totalCompany.toLocaleString()}</td>
+          <td>₹${totalUniversity.toLocaleString()}</td>
+          <td>₹${totalDiff.toLocaleString()}</td>
+        </tr>
+      </tfoot></table>`;
+
+    table += `
+      <div class="d-flex justify-content-between align-items-center mt-2">
+        <button class="btn btn-sm btn-outline-secondary" ${currentPage[key] === 1 ? "disabled" : ""} onclick="changePage('${key}', -1)">⬅ Prev</button>
+        <span>Page ${currentPage[key]} of ${totalPages}</span>
+        <button class="btn btn-sm btn-outline-secondary" ${currentPage[key] === totalPages ? "disabled" : ""} onclick="changePage('${key}', 1)">Next ➡</button>
+      </div>`;
+
+    container.innerHTML = table;
+  }
+
+  function changePage(key, delta) {
+    currentPage[key] += delta;
+    renderAllTables();
+  }
+
+function updateCards(universityWise) {
+  const totalStudents = universityWise.reduce((sum, u) => sum + Number(u.total_students || 0), 0);
+  const totalCompany = universityWise.reduce((sum, u) => sum + Number(u.company_sharing || 0), 0);
+  const totalUniversity = universityWise.reduce((sum, u) => sum + Number(u.university_sharing || 0), 0);
+  const totalDifference = totalCompany - totalUniversity;
+
+  document.getElementById("totalStudents").textContent = totalStudents;
+  document.getElementById("totalCompany").textContent = "₹" + totalCompany.toLocaleString();
+  document.getElementById("totalUniversity").textContent = "₹" + totalUniversity.toLocaleString();
+  document.getElementById("totalDifference").textContent = "₹" + totalDifference.toLocaleString();
+}
+
+  function populateFilters(centerWise) {
+    fillSelect("filterUniversity", [...new Set(centerWise.map((u) => u.university))]);
+    fillSelect("filterCenter", [...new Set(centerWise.map((u) => u.center_code))]);
+    fillSelect("filterSession", [...new Set(centerWise.map((u) => u.session))]);
+  }
+
+  function fillSelect(id, list) {
+    const select = document.getElementById(id);
+    select.innerHTML = '<option value="">All</option>';
+    list.forEach((v) => {
+      const opt = document.createElement("option");
+      opt.value = v;
+      opt.textContent = v;
+      select.appendChild(opt);
+    });
+  }
+
+  function getFilters() {
+    return {
+      university: document.getElementById("filterUniversity").value,
+      session: document.getElementById("filterSession").value,
+      center_code: document.getElementById("filterCenter").value,
+    };
+  }
+
+  ["filterUniversity", "filterSession", "filterCenter"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", resetPaginationAndRender);
+  });
+
+  document.getElementById("resetFilters").addEventListener("click", () => {
+    document.getElementById("filterUniversity").value = "";
+    document.getElementById("filterSession").value = "";
+    document.getElementById("filterCenter").value = "";
+    document.getElementById("searchInput").value = "";
+    resetPaginationAndRender();
+  });
+
+  document.getElementById("searchInput").addEventListener("input", resetPaginationAndRender);
+
+  function resetPaginationAndRender() {
+    currentPage = { university: 1, center: 1, session: 1 };
+    renderAllTables();
+  }
+
+  loadSummary();
+</script>
+
+  </body>
+</html>

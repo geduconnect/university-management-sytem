@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Payments Management</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body {
+      padding-top: 70px;
+    }
+
+    nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      z-index: 999;
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    /* Pagination Styling */
+    #paginationWrapper {
+      position: sticky;
+      bottom: 0;
+      background: white;
+      padding: 10px 0;
+      z-index: 10;
+    }
+
+    .pagination {
+      gap: 5px;
+    }
+
+    .pagination .page-item .page-link {
+      color: #0d6efd;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-weight: 500;
+      border: 1px solid #dee2e6;
+      transition: all 0.2s ease;
+    }
+
+    .pagination .page-item.active .page-link {
+      background-color: #0d6efd;
+      color: white;
+      border-color: #0d6efd;
+    }
+
+    .pagination .page-item.disabled .page-link {
+      color: #6c757d;
+      background-color: #e9ecef;
+    }
+  </style>
+</head>
+<body class="p-4">
+
+  <!-- Navbar -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark px-3">
+    <a class="navbar-brand text-white fw-bold" href="#">🎓 University Panel</a>
+    <div class="ms-auto">
+      <a href="master.html" class="btn btn-outline-light btn-sm me-2">Master</a>
+      <a href="students.html" class="btn btn-success btn-sm me-2">Students</a>
+      <a href="payments.html" class="btn btn-warning btn-sm">Payments</a>
+    </div>
+  </nav>
+
+  <div class="container">
+
+    <h3 class="text-warning mb-3">💰 Payments Management</h3>
+
+    <!-- Upload Form -->
+    <div class="card p-3 mb-3 shadow-sm">
+      <form id="uploadForm" enctype="multipart/form-data">
+        <div class="row g-2 align-items-center">
+          <div class="col-md-3">
+            <label>University</label>
+            <select id="universitySelect" class="form-select" required>
+              <option value="">-- Select University --</option>
+              <option value="VGU">VGU</option>
+              <option value="SGVU">SGVU</option>
+              <option value="JNU">JNU</option>
+              <option value="JECRC">JECRC</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label>Session</label>
+            <select id="sessionSelect" class="form-select" required>
+              <option value="">-- Select Session --</option>
+              <option value="JAN 2022">JAN 2022</option>
+              <option value="JULY 2022">JULY 2022</option>
+              <option value="JAN 2023">JAN 2023</option>
+              <option value="JULY 2023">JULY 2023</option>
+              <option value="JAN 2024">JAN 2024</option>
+              <option value="JULY 2024">JULY 2024</option>
+              <option value="JAN 2025">JAN 2025</option>
+              <option value="JULY 2025">JULY 2025</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label>Upload Excel/CSV</label>
+            <input type="file" id="excelFile" accept=".xlsx,.xls,.csv" class="form-control" required>
+          </div>
+          <div class="col-md-2">
+            <button type="submit" class="btn btn-primary w-100">Upload</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- Filters -->
+    <div class="filters mb-3">
+      <label>
+        Search:
+        <input type="text" id="searchInput" class="form-control" placeholder="Enter keyword...">
+      </label>
+      <label>
+        University:
+        <select id="universityFilter" class="form-select">
+          <option value="">All</option>
+        </select>
+      </label>
+      <label>
+        Session:
+        <select id="sessionFilter" class="form-select">
+          <option value="">All</option>
+        </select>
+      </label>
+      <label>
+        Center Code:
+        <select id="centerFilter" class="form-select">
+          <option value="">All</option>
+        </select>
+      </label>
+      <label>
+        Payment Mode:
+        <select id="modeFilter" class="form-select">
+          <option value="">All</option>
+        </select>
+      </label>
+      <button class="btn btn-danger mt-2" id="resetFilters">Reset Filters</button>
+    </div>
+
+    <!-- Payments Table -->
+    <div class="table-responsive" id="tableContainer">
+      <table class="table table-bordered table-striped">
+        <thead class="table-light">
+          <tr>
+            <th>S.No</th>
+            <th>University</th>
+            <th>Session</th>
+            <th>Center Code</th>
+            <th>Amount</th>
+            <th>Payment Mode</th>
+            <th>Ref ID</th>
+            <th>Transaction Date</th>
+          </tr>
+        </thead>
+        <tbody id="paymentTable"></tbody>
+      </table>
+    </div>
+
+    <!-- Pagination -->
+    <div id="paginationWrapper" class="d-flex justify-content-end"></div>
+
+  </div>
+
+  <script>
+    const API = "http://localhost:5000/api/payments";
+    const uploadForm = document.getElementById("uploadForm");
+    const excelFile = document.getElementById("excelFile");
+    const paymentTable = document.getElementById("paymentTable");
+    const searchInput = document.getElementById("searchInput");
+    const resetFilters = document.getElementById("resetFilters");
+    const paginationWrapper = document.getElementById("paginationWrapper");
+
+    const filters = {
+      university: document.getElementById("universityFilter"),
+      session: document.getElementById("sessionFilter"),
+      center: document.getElementById("centerFilter"),
+      mode: document.getElementById("modeFilter")
+    };
+
+    let allPayments = [];
+    let filtered = [];
+    let currentPage = 1;
+    const rowsPerPage = 100;
+
+    async function fetchPayments() {
+      const res = await fetch(API);
+      const data = await res.json();
+      allPayments = data;
+      populateFilters(data);
+      applyFilters();
+    }
+
+    function populateFilters(data) {
+      const unique = (key) => [...new Set(data.map((d) => d[key]).filter(Boolean))].sort();
+      const fill = (select, values) => {
+        select.innerHTML = "<option value=''>All</option>";
+        values.forEach((v) => {
+          const opt = document.createElement("option");
+          opt.value = v;
+          opt.textContent = v;
+          select.appendChild(opt);
+        });
+      };
+      fill(filters.university, unique("university"));
+      fill(filters.session, unique("session"));
+      fill(filters.center, unique("center_code"));
+      fill(filters.mode, unique("payment_mode"));
+    }
+
+    function applyFilters() {
+      const search = searchInput.value.toLowerCase();
+      filtered = allPayments.filter(p => {
+        return (
+          (!filters.university.value || p.university === filters.university.value) &&
+          (!filters.session.value || p.session === filters.session.value) &&
+          (!filters.center.value || p.center_code === filters.center.value) &&
+          (!filters.mode.value || p.payment_mode === filters.mode.value) &&
+          (Object.values(p).some(v => v && v.toString().toLowerCase().includes(search)))
+        );
+      });
+      currentPage = 1;
+      renderTable();
+    }
+
+    function renderTable() {
+      paymentTable.innerHTML = "";
+      const start = (currentPage - 1) * rowsPerPage;
+      const pageData = filtered.slice(start, start + rowsPerPage);
+
+      if (!pageData.length) {
+        paymentTable.innerHTML = `<tr><td colspan="8" class="text-center">No records found</td></tr>`;
+        paginationWrapper.innerHTML = "";
+        return;
+      }
+
+      pageData.forEach((r, i) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${start + i + 1}</td>
+          <td>${r.university || ""}</td>
+          <td>${r.session || ""}</td>
+          <td>${r.center_code || ""}</td>
+          <td>${r.amount || ""}</td>
+          <td>${r.payment_mode || ""}</td>
+          <td>${r.ref_id || ""}</td>
+          <td>${r.transaction_date ? new Date(r.transaction_date).toLocaleDateString() : ""}</td>
+        `;
+        paymentTable.appendChild(tr);
+      });
+
+      renderPagination();
+    }
+
+    function renderPagination() {
+      paginationWrapper.innerHTML = "";
+      const totalPages = Math.ceil(filtered.length / rowsPerPage);
+      if (totalPages <= 1) return;
+
+      const ul = document.createElement("ul");
+      ul.className = "pagination mb-0";
+
+      const createBtn = (text, disabled, page) => {
+        const li = document.createElement("li");
+        li.className = `page-item ${disabled ? "disabled" : ""} ${page === currentPage ? "active" : ""}`;
+        const a = document.createElement("a");
+        a.className = "page-link";
+        a.href = "#";
+        a.textContent = text;
+        a.onclick = (e) => {
+          e.preventDefault();
+          if (!disabled && page !== currentPage) {
+            currentPage = page;
+            renderTable();
+          }
+        };
+        li.appendChild(a);
+        return li;
+      };
+
+      ul.appendChild(createBtn("Prev", currentPage === 1, currentPage - 1));
+      for (let i = 1; i <= totalPages; i++) ul.appendChild(createBtn(i, false, i));
+      ul.appendChild(createBtn("Next", currentPage === totalPages, currentPage + 1));
+      paginationWrapper.appendChild(ul);
+    }
+
+    Object.values(filters).forEach(sel => sel.addEventListener("change", applyFilters));
+    searchInput.addEventListener("input", applyFilters);
+    resetFilters.onclick = () => {
+      searchInput.value = "";
+      Object.values(filters).forEach(sel => sel.value = "");
+      applyFilters();
+    };
+
+    uploadForm.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!excelFile.files[0]) return alert("Select a file");
+      const formData = new FormData(uploadForm);
+      try {
+        const res = await fetch(`${API}/upload`, { method: "POST", body: formData });
+        const data = await res.json();
+        alert(data.message || "Upload complete!");
+        fetchPayments();
+      } catch {
+        alert("Upload failed");
+      }
+    };
+
+    fetchPayments();
+  </script>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+CREATE DATABASE IF NOT EXISTS university_db;
+USE university_db;
+CREATE TABLE students (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    sno VARCHAR(50),
+    university VARCHAR(255) NOT NULL,
+    center_code VARCHAR(100) NOT NULL,
+    course VARCHAR(100) NOT NULL,
+    company_sharing DECIMAL(10,2) DEFAULT 0.00,
+    university_sharing DECIMAL(10,2) DEFAULT 0.00,
+    mobile_number VARCHAR(15) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    sid VARCHAR(255) NOT NULL,
+    fathers_name VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_email (email),
+    UNIQUE KEY unique_mobile (mobile_number),
+    UNIQUE KEY unique_sid (sid)
+);
+
+
+-- Payments table
+CREATE TABLE IF NOT EXISTS payments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    university VARCHAR(255) NOT NULL,
+    center_code VARCHAR(50),
+    amount DECIMAL(15,2),
+    payment_mode VARCHAR(50),
+    ref_id VARCHAR(100),
+    transaction_date DATE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_payment_ref (ref_id)
+);
