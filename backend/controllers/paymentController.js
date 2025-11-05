@@ -1,103 +1,81 @@
-import db from "../db.js";
-import XLSX from "xlsx";
 import fs from "fs";
+import xlsx from "xlsx";
+import pool from "../db.js";
 
-const COLUMN_MAP = {
-  "CENTER CODE": "center_code",
-  "AMOUNT": "amount",
-  "PAYMENT MODE": "payment_mode",
-  "REF ID/TRANSACTION ID": "ref_id",
-  "TRANSACTION DATE": "transaction_date"
-};
-
+// ✅ Upload Payments
 export const uploadPayments = async (req, res) => {
   try {
-    if (!req.file) return res.status(400).json({ message: "No file uploaded" });
-    if (!req.body.university || !req.body.session)
-      return res.status(400).json({ message: "University and Session required" });
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "No file uploaded" });
+    }
 
-    const filePath = req.file.path;
-    const workbook = XLSX.readFile(filePath);
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const data = XLSX.utils.sheet_to_json(sheet);
+    const { university, session } = req.body;
+    if (!university || !session) {
+      return res.status(400).json({ success: false, message: "University and Session are required" });
+    }
 
-    const rows = [];
+    const workbook = xlsx.readFile(req.file.path);
+    const sheet = workbook.SheetNames[0];
+    const data = xlsx.utils.sheet_to_json(workbook.Sheets[sheet]);
+
+    let insertedCount = 0;
+    let skippedCount = 0;
 
     for (const row of data) {
-      const rowData = {};
-      for (const [excelHeader, dbColumn] of Object.entries(COLUMN_MAP)) {
-        rowData[dbColumn] = row[excelHeader] ?? null;
+      const center_code = row["CENTER CODE"];
+      const payment_mode = row["PAYMENT MODE"];
+      const transaction_date = row["TRANSACTION DATE"]
+        ? new Date(row["TRANSACTION DATE"])
+        : null;
+      const ref_id = row["REF ID/TRANSACTION ID"];
+      const amount = parseFloat(row["AMOUNT"]) || 0;
+
+      if (!center_code || !amount || !ref_id) {
+        skippedCount++;
+        continue;
       }
 
-      if (!rowData.ref_id) continue;
+      // 🔍 Check duplicate by ref_id
+      const [existing] = await pool.query(
+        `SELECT id FROM payments WHERE ref_id = ?`,
+        [ref_id]
+      );
 
-      // Convert Excel serial date to MySQL date
-      if (rowData.transaction_date && typeof rowData.transaction_date === "number") {
-        rowData.transaction_date = new Date((rowData.transaction_date - 25569) * 86400 * 1000)
-          .toISOString().split("T")[0];
+      if (existing.length > 0) {
+        skippedCount++;
+        continue;
       }
 
-      rows.push([
-        req.body.university,    // take university from form
-        req.body.session,       // take session from form
-        rowData.center_code,
-        rowData.amount,
-        rowData.payment_mode,
-        rowData.ref_id,
-        rowData.transaction_date
-      ]);
+      // ✅ Insert new payment
+      await pool.query(
+        `INSERT INTO payments 
+         (university, center_code, amount, payment_mode, transaction_date, ref_id, session)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [university, center_code, amount, payment_mode, transaction_date, ref_id, session]
+      );
+
+      insertedCount++;
     }
 
-    let inserted = 0;
-    if (rows.length) {
-      const sql = `
-        INSERT IGNORE INTO payments
-        (university, session, center_code, amount, payment_mode, ref_id, transaction_date)
-        VALUES ?
-      `;
-      const [result] = await db.query(sql, [rows]);
-      inserted = result.affectedRows;
-    }
+    fs.unlinkSync(req.file.path); // cleanup
 
-    // Delete uploaded file
-    fs.unlink(filePath, (err) => {
-      if (err) console.error("File delete error:", err);
+    res.json({
+      success: true,
+      message: `${insertedCount} payment records uploaded, ${skippedCount} duplicates skipped.`,
     });
-
-    res.json({ message: "Upload completed", inserted });
   } catch (err) {
-    console.error("Upload error:", err);
-    res.status(500).json({ error: err.message });
+    console.error("❌ Upload Error:", err);
+    res.status(500).json({ success: false, message: "Error uploading payments" });
   }
 };
 
+// ✅ Get all payments
 export const getPayments = async (req, res) => {
   try {
-    const { university, session, center_code, payment_mode, search } = req.query;
-
-    let sql = `SELECT university, session, center_code, amount, payment_mode, ref_id, transaction_date FROM payments WHERE 1=1`;
-    const params = [];
-
-    if (university) { sql += " AND university=?"; params.push(university); }
-    if (session) { sql += " AND session=?"; params.push(session); }
-    if (center_code) { sql += " AND center_code=?"; params.push(center_code); }
-    if (payment_mode) { sql += " AND payment_mode=?"; params.push(payment_mode); }
-    if (search) {
-      sql += ` AND (
-        university LIKE ? OR
-        session LIKE ? OR
-        center_code LIKE ? OR
-        payment_mode LIKE ? OR
-        ref_id LIKE ?
-      )`;
-      const like = `%${search}%`;
-      params.push(like, like, like, like, like);
-    }
-
-    const [results] = await db.query(sql, params);
-    res.json(Array.isArray(results) ? results : []);
+    const [payments] = await pool.query("SELECT * FROM payments ORDER BY id DESC");
+    res.json({ success: true, payments });
   } catch (err) {
-    console.error("Get payments error:", err);
-    res.status(500).json({ error: err.message, data: [] });
+    console.error("❌ Fetch Error:", err);
+    res.status(500).json({ success: false, message: "Error fetching payments" });
   }
 };

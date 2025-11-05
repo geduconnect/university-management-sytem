@@ -19,10 +19,11 @@ router.get("/", async (req, res) => {
   }
 });
 
-// 🟢 POST upload Excel
+// 🟢 POST upload Excel (skips duplicates)
 router.post("/upload", upload.single("file"), async (req, res) => {
   try {
-    if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+    if (!req.file)
+      return res.status(400).json({ message: "No file uploaded" });
 
     const { university, session } = req.body;
     if (!university || !session)
@@ -33,33 +34,70 @@ router.post("/upload", upload.single("file"), async (req, res) => {
     const filePath = path.resolve(req.file.path);
     const workbook = XLSX.readFile(filePath);
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(sheet);
+    const rows = XLSX.utils.sheet_to_json(sheet, { defval: "" }); // ✅ Prevent undefined → null
 
     if (!rows.length) {
       fs.unlinkSync(filePath);
       return res.status(400).json({ message: "Empty or invalid Excel file" });
     }
 
-    const mappedData = rows.map((r) => ({
-      session,
-      university,
-      center_code: r["CENTER CODE"] || "",
-      sid: r["SID/ENROLL NUMBER"] || "",
-      student_name: r["STUDENT NAME"] || "",
-      course: r["COURSE"] || "",
-      semester: r["SEMESTER"] || "",
-      company_sharing: r["COMPANY SHARING"] || "",
-      university_sharing: r["UNIVERSITY SHARING"] || "",
-    }));
+    console.log("✅ First Row Sample:", rows[0]); // 👈 check exact header names in terminal
 
+    // 🧠 FIX: handle all possible header cases (uppercase, lowercase, spaces)
+    const mappedData = rows.map((r) => {
+      const get = (key) =>
+        r[key] ||
+        r[key.toUpperCase()] ||
+        r[key.toLowerCase()] ||
+        r[key.trim()] ||
+        "";
+
+      return {
+        session,
+        university,
+        center_code: get("CENTER CODE") || get("Center Code") || get("Center"),
+        sid: get("SID/ENROLL NUMBER") || get("SID") || get("Enroll Number"),
+        student_name: get("STUDENT NAME") || get("Student Name"),
+        course: get("COURSE") || get("Program") || "",
+        semester: get("SEMESTER") || get("Sem") || "",
+        company_sharing: get("COMPANY SHARING") || 0,
+        university_sharing: get("UNIVERSITY SHARING") || 0,
+      };
+    });
+
+    // 🛑 Remove empty rows and duplicates
+    const uniqueData = [];
+    const seenSIDs = new Set();
+
+    for (const student of mappedData) {
+      if (!student.sid) continue; // skip if sid missing
+      if (seenSIDs.has(student.sid)) continue;
+      seenSIDs.add(student.sid);
+      uniqueData.push(student);
+    }
+
+    if (!uniqueData.length) {
+      fs.unlinkSync(filePath);
+      return res
+        .status(400)
+        .json({ message: "No valid rows found. Check your Excel headers." });
+    }
+
+    // ✅ SQL Insert
     const insertSQL = `
       INSERT INTO students (
         session, university, center_code, sid, student_name,
         course, semester, company_sharing, university_sharing
       ) VALUES ?
+      ON DUPLICATE KEY UPDATE
+        student_name = VALUES(student_name),
+        course = VALUES(course),
+        semester = VALUES(semester),
+        company_sharing = VALUES(company_sharing),
+        university_sharing = VALUES(university_sharing)
     `;
 
-    const values = mappedData.map((r) => [
+    const values = uniqueData.map((r) => [
       r.session,
       r.university,
       r.center_code,
@@ -76,13 +114,14 @@ router.post("/upload", upload.single("file"), async (req, res) => {
 
     res.json({
       success: true,
-      message: "File uploaded & data imported successfully",
+      message: `✅ Uploaded successfully (${uniqueData.length} students)`,
     });
   } catch (err) {
-    console.error("Upload error:", err);
+    console.error("❌ Upload error:", err);
     res.status(500).json({ message: "Upload failed", error: err.message });
   }
 });
+
 
 // 🟢 DELETE reset students
 router.delete("/reset", async (req, res) => {
